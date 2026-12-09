@@ -1,0 +1,157 @@
+\documentclass[11pt, letterpaper]{article}
+
+\topmargin 0in \textheight 9in \textwidth 6.7in \evensidemargin -.21in \oddsidemargin -.21in \columnsep 0.3in
+
+\usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{amssymb}
+\usepackage{graphicx}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{natbib}
+\usepackage[T1]{fontenc}
+\usepackage{titlesec}
+\titleformat{\section}{\normalfont\normalsize\bfseries}{}{0pt}{}
+\titlespacing*{\section}{0pt}{10pt}{4pt}
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyfoot[R]{\footnotesize\thepage}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    urlcolor=blue!70!black,
+    citecolor=blue!70!black
+}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+
+\newcommand{\rep}{\mathrm{rep}}
+\newcommand{\true}{\mathrm{true}}
+
+\begin{document}
+{\Large\textbf{ECE750T: Final Research Report}}\\[5pt]
+{\large\textbf{Leaky Audits: How Data Leakage Distorts Fairness and Multiplicity Estimates}}\\[4pt]
+Hammad Khan \quad | \quad 20823955\\
+University of Waterloo \quad | \quad Fall 2026
+\vspace{0.5em}\hrule\vspace{0.5em}
+
+\section*{Abstract}
+Data leakage inflates reported accuracy in ML-based science \citep{kapoor2023leakage}. I ask whether it also distorts the fairness and predictive-multiplicity estimates that audits report, and whether it can change an auditor's conclusion. I inject four leakage types at three severities into COMPAS, ACSIncome and ACSEmployment pipelines and score each audit against a pristine holdout over 30 paired seeds. Preprocessing, duplicate and temporal leakage inflate accuracy by at most 1.1 percentage points (pp) and leave fairness gaps and multiplicity within noise on all three tasks. A label proxy is different: it inflates accuracy by 26--35\,pp, hides 2--7\,pp of ambiguity on every task, makes the COMPAS model look 19\,pp fairer than a clean audit would, understates the accuracy cost of a fairness constraint by more than half, and flips which model looks fairer in 37--60\% of seeds. The sampling error of a single clean audit ($\pm$1.4--7.4\,pp on the equalized-odds gap) exceeds every non-proxy leakage effect.
+
+\section{Introduction}
+Data leakage occurs when a model gets information during training or model selection that it would not have at deployment. \citet{kapoor2023leakage} found leakage in 294 papers across 17 fields and showed that fixing it can reverse published accuracy claims. Responsible-AI audits, however, report more than accuracy: fairness gaps between groups \citep{raji2020closing} and, increasingly, \emph{predictive multiplicity}, how much individual predictions depend on an arbitrary choice among equally good models \citep{marx2020multiplicity,cooper2024arbitrariness}. These numbers decide whether a model is deployed, so their errors fall on the groups the audit is meant to protect.
+
+\textbf{Research question.} Does leakage distort fairness and multiplicity estimates as it distorts accuracy, and can it change the auditor's conclusion? I inject four leakage types from the \citet{kapoor2023leakage} taxonomy and measure each audit against a pristine holdout.
+
+\section{Background}
+\textbf{Leakage.} \citet{kapoor2023leakage} define leakage as a spurious feature--target relationship created by collection, sampling or preprocessing (eight types). I study four: preprocessing on train and test together [L1.2], duplicates across the split [L1.4], illegitimate features such as label proxies [L2], and temporal leakage, training on data from after the test period [L3.1]. Their evidence concerns predictive performance only.
+
+\textbf{Fairness.} For prediction $\hat Y$, outcome $Y$ and group $A\in\{b,w\}$ (Black, White), the \emph{demographic parity (DP) gap} is $|P(\hat Y{=}1|A{=}b)-P(\hat Y{=}1|A{=}w)|$; the \emph{equalized odds (EO) gap} is the larger between-group difference in true- or false-positive rate \citep{hardt2016equality}. Error-rate gaps depend on group base rates \citep{chouldechova2017fair}, so leakage that changes what a model learns per group could move them.
+
+\textbf{Multiplicity.} For a reference model $h_0$ and a set $\mathcal R$ of near-optimal models, \emph{ambiguity} is the share of individuals whose prediction some model in $\mathcal R$ changes, and \emph{discrepancy} the largest share changed by one model \citep{marx2020multiplicity}. \citet{cooper2024arbitrariness} show this variance can decide fairness comparisons. Both assume a clean split.
+
+\section{Method}
+\textbf{Audit error and leakage effect.} Each seed splits the data into four disjoint parts: training and validation data (fitting, model selection), an \emph{audit test set} $D_{\text{test}}$ on which results are reported, and a \emph{pristine holdout} $D_{\text{hold}}$ that no pipeline touches. For metric $M$ and the model $\hat f$ a pipeline selects, the \emph{audit error} is $\mathrm{AE}=M(\hat f;D_{\text{test}})-M(\hat f;D_{\text{hold}})$, with $\hat f$ applied on $D_{\text{hold}}$ exactly as deployed. A clean pipeline also has audit error (sampling noise, distribution shift), so I report the paired \emph{leakage effect} $\mathrm{LE}=\mathrm{AE}_{\text{leaky}}-\mathrm{AE}_{\text{clean}}$, where both pipelines share every split, bootstrap and random draw except the injection. $\mathrm{LE}>0$ means leakage makes the audit overstate $M$; subtracting the clean error separates leakage from shift.
+
+\textbf{Layouts.} In the \emph{temporal} layout, data are ordered in five periods: $D_{\text{hold}}$ is the last, $D_{\text{test}}$ the fourth, and the first three are split 75/25 into training and validation. The \emph{random} layout uses the same sizes with periods assigned at random; it has no shift by construction, so L3.1 should do nothing there (a negative control).
+
+\begin{table}[h]
+\centering\small
+\vspace{-0.6em}
+\begin{tabular}{@{}p{2.6cm}p{10.4cm}p{2.4cm}@{}}
+\toprule
+Mechanism & What the leaky pipeline does (realistic analogue) & Severity $s$\\
+\midrule
+L1.2 preprocessing & Target encoding \citep{micci2001preprocessing} fit on training rows \emph{plus a fraction $s$ of audit-test rows} (encoding before splitting) & $\tfrac13,\tfrac23,1$\\
+L1.4 duplicates & Copies a fraction $s$ of audit-test rows into training, replacing rows to keep its size (repeated records) & 0.05, 0.15, 0.30\\
+L2 label proxy & Binary feature equal to the label w.p.\ $s$; unknown at deployment, so drawn from its marginal on $D_{\text{hold}}$ (post-outcome field) & 0.60, 0.75, 0.90\\
+L3.1 temporal & Swaps a fraction $s$ of audit-test rows (latest period) with earlier training rows (random split of time series) & 0.25, 0.50, 1\\
+\bottomrule
+\end{tabular}
+\vspace{-0.8em}
+\end{table}
+
+\textbf{Models.} Every pipeline fits the same pool of 40 models: 20 bootstrap resamples, each with logistic regression ($C\in\{0.1,1,10\}$) and LightGBM (100 trees, 7/15/31 leaves). The audited model $h_0$ has the best validation accuracy; $\mathcal R$ is the 10 best. A fixed size keeps set size from driving ambiguity; $\varepsilon$-sets agree (Appendix~\ref{app:eps}). For the \emph{fairer-model comparison}, I fit an unconstrained logistic regression and Fairlearn's ExponentiatedGradient with an EO constraint \citep{agarwal2018reductions} on each pipeline's training data; a \emph{flip} is a seed where $D_{\text{test}}$ and $D_{\text{hold}}$ disagree on which has the smaller EO gap.
+
+\textbf{Statistics.} 30 seeds per condition; mean LE with a 95\% percentile bootstrap interval over seeds. As proposed, an effect is \emph{meaningful} if the interval excludes zero \emph{and} it exceeds the seed-to-seed SD of the clean audit error, the error one leakage-free audit already makes.
+
+\textbf{Data.} Race defines audit groups only and is not a model input. \emph{COMPAS} \citep{angwin2016machine}: ProPublica's two-year recidivism data and filters, Black and White defendants, features known at screening (age, sex, prior and juvenile counts, charge degree and description, 400+ levels, target-encoded); no COMPAS scores. I keep screenings before April 2014 ($n{=}4{,}505$, 59\% Black): later ones are in the file mostly if they reoffended (base rate 0.84 vs.\ 0.37--0.40). Main analysis: random layout (901 per period); the temporal layout is in Appendix~\ref{app:compas}. \emph{ACSIncome} (income $>$\$50k) and \emph{ACSEmployment} \citep{ding2021retiring}: California and Texas, 2014--2018, White or Black respondents, 8{,}000 sampled per year and seed (9\% Black), temporal layout with one period per year (2018 is $D_{\text{hold}}$, 2017 $D_{\text{test}}$). Target-encoded (smoothing 10): occupation and birthplace (ACSIncome; 500+, 200+ levels), relationship and ancestry (ACSEmployment; $\le$18 levels).
+
+\section{Results}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig_main.pdf}
+\vspace{-1.6em}
+\caption{Leakage effect $\mathrm{LE}$ (pp), mean and 95\% interval over 30 seeds. Within each mechanism, severity increases left to right. Grey band: $\pm1$ SD of the clean audit error (noise of one leakage-free audit); meaningful effects have intervals excluding 0 and means outside the band. Y-scales differ.}
+\label{fig:effects}
+\vspace{-0.6em}
+\end{figure}
+
+\textbf{The clean audit already errs.} Clean audits report 69.7\%, 80.6\% and 81.7\% accuracy and EO gaps of 22.2, 8.6 and 2.3\,pp (COMPAS, ACSIncome, ACSEmployment). They are nearly unbiased on average, but one audit misses the holdout EO gap by $\pm$7.4, 5.0 and 1.4\,pp (SD over seeds). In the COMPAS temporal layout, three months of drift alone make the audit overstate the EO gap by $11.4\pm3.6$\,pp (Appendix~\ref{app:compas}).
+
+\textbf{Accuracy.} As \citet{kapoor2023leakage} found, L1.2 and L1.4 make audits optimistic, increasingly with severity, but by little: at most $+1.1$\,pp [0.5, 1.8] (COMPAS, full target-encoding leakage) and $+0.65$\,pp [0.46, 0.84] (ACSIncome, 30\% duplicates). With 8{,}000 test rows the ACS intervals exclude zero, yet all stay within the noise of one audit. L1.2 does nothing on ACSEmployment, whose encoded categories are large. The audited model was LightGBM in 99--100\% of ACS seeds (logistic regression in 90\% on COMPAS), so this is not just a linear model failing to memorise duplicates. The proxy adds 26--35\,pp at $s{=}0.9$: the audit reports about 90\% accuracy for a model near chance once the proxy is unavailable.
+
+\textbf{Fairness and multiplicity: only the proxy matters.} Across the three tasks, no L1.2, L1.4 or L3.1 effect on DP, EO, ambiguity or discrepancy leaves the noise band; the largest is $-2.5$\,pp [$-5.6$, 0.4] (COMPAS, EO, L3.1) against 7.4\,pp of noise. The proxy hides multiplicity on every task: ambiguity is understated by 2.6--2.9 (COMPAS), 1.9--3.5 (ACSIncome) and 3.5--7.3\,pp (ACSEmployment) at $s\ge0.75$, all meaningful. On COMPAS the proxy also makes the model look fairer: at $s{=}0.9$ the audit reports an EO gap 18.6\,pp smaller than a clean audit would. Part of that is real (a model driven by a random field treats groups alike), but net of the holdout the audit still misstates the DP gap by $+8.3$ (COMPAS) and $+6.4$\,pp (ACSIncome) and the EO gap by $-1.9$\,pp (ACSEmployment, meaningful).
+
+\textbf{Temporal leakage was not optimistic.} L3.1 changed accuracy by at most $+0.5$\,pp, passed the negative control (COMPAS random layout), and in the COMPAS temporal layout \emph{lowered} it by 2.5\,pp: unlike country-year data \citep{kapoor2023leakage}, individual records say little about their temporal neighbours, so swapping periods mainly changes \emph{who} is tested.
+
+\begin{table}[t]
+\centering\footnotesize
+\caption{Unconstrained vs.\ EO-constrained model. Flips: seeds where audit and holdout disagree on which model has the smaller EO gap. Accuracy cost of the constraint on COMPAS (pp), reported / true.}
+\label{tab:fair}
+\vspace{2pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Pipeline & Flips COMPAS & Flips ACSIncome & Flips ACSEmployment & Cost, COMPAS\\
+\midrule
+Clean & 0\% & 7\% & 20\% & 8.0 / 7.2\\
+L1.2, L1.4, L3.1 (range) & 0--7\% & 7--17\% & 17--30\% & 6.4--7.3 / 6.2--7.0\\
+L2 proxy, $s=0.75$ & 13\% & 40\% & 37\% & 2.9 / 7.1\\
+L2 proxy, $s=0.90$ & 37\% & 60\% & 53\% & 0.0 / 0.6\\
+\bottomrule
+\end{tabular}
+\vspace{-0.8em}
+\end{table}
+
+\textbf{Does the conclusion change?} The constraint reduces the EO gap by 15, 3.6 and 1.6\,pp on the clean pipelines, so on ACS the verdict is already noisy without leakage (7\% and 20\% flips, Table~\ref{tab:fair}). L1.2, L1.4 and L3.1 add at most 10 points to that. The proxy makes it a coin toss (37--60\% flips), and on COMPAS at $s{=}0.75$ the audit reports that the constraint costs 2.9\,pp of accuracy when it costs 7.1: an auditor would conclude that fairness is nearly free.
+
+\section{Discussion}
+\textbf{Conclusions.} On three tasks, leakage that helps the model fit the test set (L1.2, L1.4) is an \emph{accuracy} problem: it reproduces the optimism of \citet{kapoor2023leakage} but does not measurably distort fairness gaps, multiplicity or the fairer-model verdict, even with 8{,}000 test rows. Leakage through an illegitimate feature (L2) is also a \emph{fairness} problem: it hides arbitrariness everywhere and, on COMPAS, the gap and the cost of closing it. For auditors this suggests a priority order: first verify that every feature exists at decision time; second, report uncertainty, since one audit is off by up to $\pm$7\,pp on the EO gap regardless of leakage \citep[cf.][Finding 2]{kapoor2023leakage}; only then worry about duplicates and preprocessing.
+
+\textbf{Limitations.} (i) Injected leakage is cleaner than real leakage, and the proxy is group-independent; one recorded more completely for one group (e.g.\ re-arrests) could bias gaps in a chosen direction. (ii) The Black group is small in ACS (about 730 per test set), limiting fairness precision. (iii) $\mathcal R$ is 10 of 40 sampled models, likely underestimating multiplicity. (iv) Two groups, two states.
+
+\textbf{Changes from the proposal.} (1) Preprocessing leakage is target encoding (L1.2) rather than feature selection (L1.3): the tasks have too few features for selection to matter. (2) Late-2014 COMPAS records are selected on the outcome (K\&N's sampling bias, L3.3); with them the clean temporal audit overstated accuracy by 24\,pp, so I removed them and use a random layout for COMPAS. (3) Multiplicity uses a fixed-size set and differences rather than leaky/clean ratios, since $\varepsilon$-set sizes made ratios unstable. (4) Every audit is scored against a pristine holdout. (5) The group-size robustness check was not run.
+
+\section*{Supporting Materials and AI-Tool Use}
+Code, results and run instructions (README): \url{https://github.com/hmod2001/leaky-audits}. The script \texttt{leaky\_audits.py} runs the experiments; \texttt{analyze.py} reproduces every number and figure. AI tools: ChatGPT (OpenAI) for planning and a first pilot script; Claude (Anthropic) for reviewing the pilot, rewriting the code, running experiments and drafting this report. I checked the design, code and numbers. \textcolor{red}{[Edit to match what you did.]}
+
+% Everything above this point must fit within 4 pages.
+\clearpage
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\clearpage
+\appendix
+\section{COMPAS in the temporal layout}\label{app:compas}
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_compas_temporal.pdf}
+\vspace{-1.6em}
+\caption{As Figure~\ref{fig:effects}, COMPAS with periods ordered by screening date (about three months each).}
+\end{figure}
+The clean audit overstates the holdout accuracy by $2.0\pm1.1$\,pp, the DP gap by $7.7\pm2.0$\,pp and the EO gap by $11.4\pm3.6$\,pp: the latest period differs from the one before it. Relative to that, L1.2 inflates accuracy by $+1.1$\,pp [0.6, 1.6] (meaningful, as noise is only 1.1\,pp) and L1.4 by $+0.4$\,pp. L3.1 at $s{=}1$ lowers reported accuracy by 2.5\,pp [$-3.0,-2.0$] and the EO error by 5.2\,pp [$-7.7,-2.7$] and raises ambiguity by 2.1\,pp, because the test set now contains earlier defendants. The proxy at $s{=}0.9$ inflates accuracy by 33.0\,pp and understates the EO gap error by 14.0\,pp [$-16.1,-11.9$]. Flips: 0\% (clean), 0--3\% (L1.2, L1.4, L3.1), 0, 30 and 37\% (proxy, increasing $s$).
+
+\section{Multiplicity with an \texorpdfstring{$\varepsilon$}{epsilon}-tolerance set}\label{app:eps}
+The main text uses the 10 models with the highest validation accuracy (mean spread 1.3\,pp on COMPAS, 0.4\,pp on ACS). Using all models within $\varepsilon=1$\,pp of the reference instead (mean set size 6--8 on COMPAS, 20--37 on ACS) gives the same picture: proxy leakage at $s\ge0.75$ lowers the ambiguity error by 2.3--3.9 (COMPAS), 2.7--5.7 (ACSIncome) and 4.6--11.1\,pp (ACSEmployment), all intervals excluding zero, while L1.2, L1.4 and L3.1 effects stay within $\pm0.8$\,pp in the main settings. Full tables: \texttt{results/*\_effects.csv} (metrics prefixed \texttt{eps\_}).
+
+\section{Implementation details}
+Numeric features are median-imputed and standardised and low-cardinality categoricals one-hot encoded, both fit on training rows only. Target encoding: $\hat\mu_c=(\sum_{i:c_i=c}y_i+m\bar y)/(n_c+m)$, $m=10$, unseen categories set to $\bar y$; it is applied identically in clean and leaky pipelines except for which rows it is fit on. ExponentiatedGradient uses \texttt{EqualizedOdds(difference\_bound=0.01)}, 50 iterations, and the mixture's predicted probability thresholded at 0.5. Seeds 0--29 control the split, the ACS sample, bootstraps and every injection; the clean and leaky pipelines of a seed share all of them. Seed-to-seed SD of the clean audit error (COMPAS random / ACSIncome / ACSEmployment, pp): accuracy 2.1 / 0.75 / 0.75, DP 4.0 / 2.7 / 2.5, EO 7.4 / 5.0 / 1.4, ambiguity 1.6 / 0.6 / 0.6.
+
+\end{document}
